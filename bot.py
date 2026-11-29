@@ -1,5 +1,7 @@
 import os
 import time
+import json
+import hashlib
 import requests
 from threading import Thread
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -27,14 +29,14 @@ def enviar(msg):
         return
     try:
         r = requests.post(WEBHOOK_URL, json={"content": msg}, timeout=15)
-        print("Discord respondeu:", r.status_code, flush=True)
+        print("Discord:", r.status_code, flush=True)
     except Exception as e:
         print("Erro enviar:", e, flush=True)
 
 print("BOT ONLINE 24H", flush=True)
 enviar("✅ Bot FOCS ligado 24h no Render!")
 
-vistos = set()
+vistos = {}
 
 def pegar_id(sala):
     if isinstance(sala, str):
@@ -56,7 +58,6 @@ while True:
     try:
         r = requests.get(API_URL, timeout=15)
         dados = r.json()
-        print("API keys:", list(dados.keys()) if isinstance(dados, dict) else type(dados), flush=True)
         salas = []
         if isinstance(dados, dict):
             for k in ["en_curso", "salas", "abertas", "ativas"]:
@@ -70,9 +71,14 @@ while True:
         print(f"Achei {len(salas)} salas", flush=True)
         for sala in salas:
             sid = pegar_id(sala)
+            # hash do conteúdo pra saber se mudou jogador, status, etc
+            h = hashlib.md5(json.dumps(sala, sort_keys=True, default=str).encode()).hexdigest()
             if sid not in vistos:
-                vistos.add(sid)
+                vistos[sid] = h
                 enviar(f"🎮 Nova partida: **{pegar_nome(sala)}** - Sala {sid}")
+            elif vistos[sid] != h:
+                vistos[sid] = h
+                enviar(f"🔄 Atualizada: **{pegar_nome(sala)}** - Sala {sid}")
     except Exception as e:
         print("Erro loop:", e, flush=True)
     time.sleep(60)
