@@ -1,26 +1,51 @@
-import requests, time, os
-API_URL = "https://focs-ranked.pages.dev/api/salas"
-SITE_URL = "https://focs-ranked.pages.dev/partidas?lang=br"
+import os
+import time
+import requests
+from threading import Thread
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
 WEBHOOK_URL = os.environ.get("WEBHOOK_URL", "")
-vistos = {}
-print("BOT ONLINE 24H - vigiando focs-ranked", flush=True)
+API_URL = "https://focs-ranked.pages.dev/api/salas"
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot FOCS online!")
+    def log_message(self, *args):
+        pass
+
+def rodar_site():
+    port = int(os.environ.get("PORT", 10000))
+    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+
+Thread(target=rodar_site, daemon=True).start()
+
+def enviar(msg):
+    if not WEBHOOK_URL:
+        print("Sem WEBHOOK_URL")
+        return
+    try:
+        requests.post(WEBHOOK_URL, json={"content": msg}, timeout=15)
+    except Exception as e:
+        print("Erro enviar:", e)
+
+print("BOT ONLINE 24H", flush=True)
+enviar("✅ Bot FOCS ligado 24h no Render!")
+
+vistos = set()
+
 while True:
     try:
-        dados = requests.get(API_URL, timeout=10).json()
-        todas = (dados.get("en_curso", []) or []) + (dados.get("salas", []) or [])
-        for sala in todas:
-            sid = str(sala.get("id"))
-            jogadores = ", ".join([str(x) for x in (sala.get("jugadores") or [])]) or "Aguardando jogadores..."
+        r = requests.get(API_URL, timeout=15)
+        dados = r.json()
+        salas = dados.get("salas", []) or dados.get("en_curso", []) or []
+        for sala in salas:
+            sid = str(sala.get("id") or sala.get("sala") or sala)
             if sid not in vistos:
-                vistos[sid] = jogadores
-                msg = f"🟢 PARTIDA AO VIVO - Sala {sid}\nNome: {sala.get('nombre','sem nome')}\nJogadores: {jogadores}\n{SITE_URL}"
-                requests.post(WEBHOOK_URL, json={"content": msg}, timeout=10)
-                print(f"Nova: {sid}", flush=True)
-            elif vistos[sid] != jogadores:
-                vistos[sid] = jogadores
-                msg = f"🔄 Sala {sid} atualizada\nJogadores agora: {jogadores}"
-                requests.post(WEBHOOK_URL, json={"content": msg}, timeout=10)
-                print(f"Atualizada: {sid}", flush=True)
+                vistos.add(sid)
+                nome = sala.get("nome") or sala.get("titulo") or sid
+                enviar(f"🎮 Nova partida: **{nome}** - Sala {sid}")
     except Exception as e:
-        print("Erro:", e, flush=True)
-    time.sleep(10)
+        print("Erro loop:", e, flush=True)
+    time.sleep(60)
