@@ -23,29 +23,56 @@ Thread(target=rodar_site, daemon=True).start()
 
 def enviar(msg):
     if not WEBHOOK_URL:
-        print("Sem WEBHOOK_URL")
+        print("Sem WEBHOOK_URL", flush=True)
         return
     try:
-        requests.post(WEBHOOK_URL, json={"content": msg}, timeout=15)
+        r = requests.post(WEBHOOK_URL, json={"content": msg}, timeout=15)
+        print("Discord respondeu:", r.status_code, flush=True)
     except Exception as e:
-        print("Erro enviar:", e)
+        print("Erro enviar:", e, flush=True)
 
 print("BOT ONLINE 24H", flush=True)
 enviar("✅ Bot FOCS ligado 24h no Render!")
 
 vistos = set()
 
+def pegar_id(sala):
+    if isinstance(sala, str):
+        return sala
+    for k in ["id", "numero", "sala", "sala_id", "codigo", "room"]:
+        if sala.get(k):
+            return str(sala.get(k))
+    return str(sala)
+
+def pegar_nome(sala):
+    if isinstance(sala, str):
+        return sala
+    for k in ["nome", "titulo", "host", "criador", "mapa", "name"]:
+        if sala.get(k):
+            return str(sala.get(k))
+    return pegar_id(sala)
+
 while True:
     try:
         r = requests.get(API_URL, timeout=15)
         dados = r.json()
-        salas = dados.get("salas", []) or dados.get("en_curso", []) or []
+        print("API keys:", list(dados.keys()) if isinstance(dados, dict) else type(dados), flush=True)
+        salas = []
+        if isinstance(dados, dict):
+            for k in ["en_curso", "salas", "abertas", "ativas"]:
+                v = dados.get(k)
+                if isinstance(v, list):
+                    salas += v
+                elif isinstance(v, dict):
+                    salas += list(v.values())
+        elif isinstance(dados, list):
+            salas = dados
+        print(f"Achei {len(salas)} salas", flush=True)
         for sala in salas:
-            sid = str(sala.get("id") or sala.get("sala") or sala)
+            sid = pegar_id(sala)
             if sid not in vistos:
                 vistos.add(sid)
-                nome = sala.get("nome") or sala.get("titulo") or sid
-                enviar(f"🎮 Nova partida: **{nome}** - Sala {sid}")
+                enviar(f"🎮 Nova partida: **{pegar_nome(sala)}** - Sala {sid}")
     except Exception as e:
         print("Erro loop:", e, flush=True)
     time.sleep(60)
